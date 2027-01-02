@@ -5,10 +5,9 @@
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => [...c.querySelectorAll(s)];
-  const EMAIL = 'message.theezraanya@gmail.com';
-  const FORM_ENDPOINT = 'https://formsubmit.co/ajax/' + EMAIL;
+  const EMAIL = 'hello@theezraanya.com';
   // Google Sheet receiver (see google-apps-script/Code.gs). Paste the Web app URL between the quotes.
-  // While it is empty, forms fall back to FormSubmit.
+  // Until configured, the form offers an email draft without claiming delivery.
   const SHEET_ENDPOINT = window.EA_SHEET_ENDPOINT || '';
   const formName = () => (location.pathname.split('/').pop() || 'index.html').replace('.html', '') || 'index';
   async function sendForm(data) {
@@ -16,17 +15,13 @@
     data.page = data.page || location.pathname;
     if (SHEET_ENDPOINT) {
       const res = await fetch(SHEET_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data), redirect: 'follow' });
-      const json = await res.json().catch(() => ({ ok: res.ok }));
-      if (!json.ok) throw new Error(json.error || 'Sheet send failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.ok !== true) throw new Error(json.error || 'Sheet send failed');
       return;
     }
-    const res = await fetch(FORM_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || String(json.success) === 'false') {
-      const er = new Error(String(json.message || 'Send failed'));
-      if (/activat/i.test(er.message)) er.activation = true;
-      throw er;
-    }
+    const error = new Error('Online form delivery is not configured');
+    error.activation = true;
+    throw error;
   }
   window.EA_sendForm = sendForm;
   // Umami: count successful form sends (no personal details are sent)
@@ -34,54 +29,23 @@
   window.EA_sendForm = async d => { await tracked(d); try { window.umami && window.umami.track('Form sent', { form: d._form || formName() }); } catch (e) {} };
   const SUBSTACK = 'https://theezraanya.substack.com';
 
-  /* ---------- Preloader (first visit per session) + curtain ---------- */
-  const ready = () => doc.classList.add('is-ready');
-  const loader = $('.loader');
-  if (doc.classList.contains('first-visit') && loader && !reduce) {
-    const out = $('.loader__count span', loader);
-    const seq = ['03', '02', '01', '00'];
-    let i = 0;
-    const t = setInterval(() => {
-      i++;
-      if (i < seq.length) out.textContent = seq[i];
-      else {
-        clearInterval(t);
-        loader.classList.add('done');
-        ready();
-        setTimeout(() => { loader.remove(); doc.classList.remove('first-visit'); }, 1100);
-      }
-    }, 380);
-  } else {
-    requestAnimationFrame(() => requestAnimationFrame(ready));
-  }
-  try { sessionStorage.setItem('ea-visited', '1'); } catch (e) {}
-  setTimeout(ready, 3500); // safety net
-
-  // page transition on internal links
-  document.addEventListener('click', e => {
-    const a = e.target.closest('a');
-    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    const href = a.getAttribute('href');
-    if (!href || a.target === '_blank' || a.hasAttribute('download') || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
-    const url = new URL(a.href, location.href);
-    if (url.origin !== location.origin) return;
-    if (url.pathname === location.pathname && url.hash) return;
-    if (reduce) return;
-    e.preventDefault();
-    doc.classList.add('is-leaving');
-    setTimeout(() => { location.href = a.href; }, 560);
-  });
-  window.addEventListener('pageshow', e => { if (e.persisted) { doc.classList.remove('is-leaving'); ready(); } });
+  /* Content is available immediately; no artificial page-transition delay. */
+  doc.classList.add('is-ready');
+  doc.classList.remove('first-visit');
 
   /* ---------- Nav: solid on scroll, hide on scroll down, progress ---------- */
   const nav = $('.nav');
   const prog = $('.progress');
+  const currentPage = location.pathname.split('/').pop() || 'index.html';
+  const pageGroup = ['clarity.html','advisory.html','ai-advisory.html','speaking.html','strategy.html','structure.html','synergy.html','press-kit.html'].includes(currentPage) ? 'work-with-ezra.html' : ['reflections.html','thrivetribe.html','thrivewithtea.html'].includes(currentPage) ? 'programmes.html' : currentPage === 'essay.html' ? 'writing.html' : currentPage === 'reader.html' ? 'library.html' : currentPage;
+  $$('.editorial-nav .nav-links a, .editorial-menu li a').forEach(a => { if (a.getAttribute('href') === pageGroup) a.setAttribute('aria-current','page'); });
+
   let lastY = 0;
   const onScroll = () => {
     const y = window.scrollY;
     if (nav) {
       nav.classList.toggle('is-solid', y > 40);
-      nav.classList.toggle('is-hidden', y > lastY && y > 400 && !doc.classList.contains('menu-open'));
+      nav.classList.remove('is-hidden');
     }
     if (prog) {
       const h = document.body.scrollHeight - innerHeight;
@@ -98,12 +62,13 @@
     const toggle = force => {
       const open = typeof force === 'boolean' ? force : !doc.classList.contains('menu-open');
       doc.classList.toggle('menu-open', open);
-      burger.setAttribute('aria-expanded', open);
+      burger.setAttribute('aria-expanded', String(open));
+      burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
       document.body.style.overflow = open ? 'hidden' : '';
     };
     burger.addEventListener('click', () => toggle());
-    $$('.menu a').forEach((a, i) => { a.style.transitionDelay = (0.08 + i * 0.05) + 's'; });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') toggle(false); });
+    $$('.menu a').forEach(a => a.addEventListener('click', () => toggle(false)));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && doc.classList.contains('menu-open')) { toggle(false); burger.focus(); } });
   }
 
   // live clock (West Africa Time)
@@ -262,7 +227,7 @@
     tick(); setInterval(tick, 1000);
   });
 
-  /* ---------- Forms (FormSubmit AJAX, works on GitHub Pages) ---------- */
+  /* ---------- Forms (configured receiver or email draft) ---------- */
   const params = new URLSearchParams(location.search);
   $$('form[data-form]').forEach(form => {
     // preselect from ?type=
@@ -296,7 +261,7 @@
           const body = Object.entries(data).filter(([k]) => !k.startsWith('_')).map(([k, v]) => `${k}: ${v}`).join('\n');
           const mail = `mailto:${EMAIL}?subject=${encodeURIComponent(data._subject)}&body=${encodeURIComponent(body)}`;
           err.innerHTML = ex.activation
-            ? `This form is waiting for its one-time activation. Ezra's team will switch it on shortly. In the meantime, <a href="${mail}">send your message by email</a> and it opens ready to go.`
+            ? `Online form delivery is not enabled yet. In the meantime, <a href="${mail}">send your message by email</a> and it opens ready to go.`
             : `The form could not send just now. <a href="${mail}">Email your message instead</a> and it opens ready to send.`;
           err.classList.add('on');
         }
@@ -310,8 +275,8 @@
       e.preventDefault();
       const email = f.querySelector('input[type="email"]').value.trim();
       if (!email) return;
-      window.open(`${SUBSTACK}/subscribe?email=${encodeURIComponent(email)}`, '_blank', 'noopener');
-      f.reset();
+      try { window.umami && window.umami.track('Newsletter subscription started'); } catch (e) {}
+      window.location.href = `${SUBSTACK}/subscribe?email=${encodeURIComponent(email)}`;
     });
   });
 
@@ -388,7 +353,19 @@
       // Site articles first; skip a Substack copy of an article that already lives on the site
       const key = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
       const have = new Set(local.map(p => key(p.title)));
-      const all = [...local, ...posts.filter(p => !have.has(key(p.title)))];
+      const resourceKeys = new Set();
+      try {
+        const r = await fetch('data/library.json', { cache: 'no-cache' });
+        if (r.ok) for (const item of ((await r.json()).items || [])) {
+          for (const value of [item.slug, item.title]) if (value) resourceKeys.add(key(value));
+        }
+      } catch (e) {}
+      const isWriting = p => {
+        if (/^(workbook|playbook|resource|pdf)$/i.test(String(p.type || p.tag || ''))) return false;
+        if (/\.pdf(?:$|[?#])|(?:^|\/)library\/|reader\.html/i.test(String(p.link || p.file || ''))) return false;
+        return ![p.title, p.slug].some(value => value && resourceKeys.has(key(value)));
+      };
+      const all = [...local, ...posts.filter(p => !have.has(key(p.title)))].filter(isWriting);
       const time = p => { const t = Date.parse(String(p.date || '').replace(' ', 'T')); return isNaN(t) ? Infinity : t; };
       all.sort((x, y) => time(y) - time(x));
       return { posts: all, live: all.length > 0 };
@@ -576,7 +553,7 @@ document.querySelectorAll('[data-pick]').forEach(a => a.addEventListener('click'
   const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   fetch('data/library.json', { cache: 'no-cache' }).then(r => r.json()).then(async j => {
     const doc = (j.items || []).find(i => i.slug === slug);
-    if (!doc) { msg('That document could not be found. <a class="link" href="writing.html#playbooks">Back to the playbooks</a>'); return; }
+    if (!doc) { msg('That document could not be found. <a class="link" href="library.html">Back to the playbooks</a>'); return; }
     document.title = doc.title + ' · Ezra Anya';
     if (title) title.textContent = doc.title;
     if (dl) { dl.href = doc.file; dl.setAttribute('download', ''); }
@@ -653,11 +630,11 @@ document.querySelectorAll('[data-pick]').forEach(a => a.addEventListener('click'
   }).catch(() => msg('The document could not load right now.'));
 })();
 
-/* ---------- Clarity Conversation: discovery form, then Calendly ---------- */
+/* ---------- Strategy Session: discovery form, then Calendly ---------- */
 (() => {
   const form = document.querySelector('form[data-discovery]');
   if (!form) return;
-  const EMAIL = 'message.theezraanya@gmail.com';
+  const EMAIL = 'hello@theezraanya.com';
   const CAL = (document.querySelector('[data-cal-link]') || {}).href || 'https://calendly.com/ezraanya/talk-w-tea';
   const panes = [...form.querySelectorAll('[data-pane]')];
   const bars = [...form.querySelectorAll('.dsteps i')];
@@ -697,6 +674,11 @@ document.querySelectorAll('[data-pick]').forEach(a => a.addEventListener('click'
       step = Math.min(saved.step || 0, panes.length - 1);
     }
   } catch (e) {}
+  const thriveInterest = form.querySelector('[data-thrive-interest]');
+  if (thriveInterest) {
+    thriveInterest.value = new URLSearchParams(location.search).get('interest') === 'thrivewithtea' ? 'ThriveWithTea' : '';
+    document.querySelectorAll('[data-thrive-booking]').forEach(el => { el.hidden = !thriveInterest.value; });
+  }
   form.addEventListener('input', save);
   form.addEventListener('change', save);
 
@@ -756,7 +738,7 @@ document.querySelectorAll('[data-pick]').forEach(a => a.addEventListener('click'
     const data = {};
     for (const [k, v] of new FormData(form).entries()) { if (!v) continue; data[k] = data[k] ? data[k] + ', ' + v : v; }
     const name = data['1. Full name'] || '', email = data['2. Email address'] || '';
-    data._subject = `Clarity Conversation form: ${name}`;
+    data._subject = `Strategy Session form: ${name}${data["Programme interest"] ? " — ThriveWithTea" : ""}`;
     data._template = 'table';
     data._captcha = 'false';
     data._replyto = email;
